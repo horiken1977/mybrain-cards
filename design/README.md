@@ -85,7 +85,7 @@ cards/                        # mybrain直下。独立git repo（public）
 
 - **GitHub repo**: `horiken1977/mybrain-cards`（**public**。GitHub PagesがFreeプランではprivate repoで使えないため2026-09-30にpublic化）
 - **GitHub Pages**: `main` ブランチの `/docs` から配信（`https://horiken1977.github.io/mybrain-cards/`）
-- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）
+- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）。2026-12-02〜 `vercel.json` は Vercel Cron の `crons` だけを書く（`functions` は書かない）
 - **デプロイ**：Mac の `cards/` で Vercel CLI（`vercel --prod`）を実行する。GitHub連携による自動デプロイは未確認のため、`api/grade.py` を変更したら手動デプロイが必要
 - **Deployment Protection**：Vercel ダッシュボードの「Vercel Authentication（Require Log In）」を **OFF** にしている（2026-09-30）。ONのままだと、独自ドメインなしでは `mybrain-cards.vercel.app` にも保護がかかり、ブラウザ（Pages）から採点APIを呼べないため
 
@@ -487,7 +487,8 @@ fillタイプの場合は `answers` が `{ "claim": "...", "why": "...", "scene"
 | 秘密情報 | 置き場所 | 用途 |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Vercel環境変数（Production） | 採点 |
-| `GITHUB_PAT` | Vercel環境変数（Production） | Contents APIでカードファイルを読み書き |
+| `GITHUB_PAT` | Vercel環境変数（Production） | Contents APIでカードファイルを読み書き。2026-12-02〜 `api/cron_morning.py` が daily-question.yml を workflow_dispatch で起動する（Actions: Read and write が要る） |
+| `CRON_SECRET` | Vercel環境変数（Production） | Vercel Cron が `Authorization: Bearer` で送る合言葉。`api/cron_morning.py` が照合する（16字以上。変えたら再デプロイ） |
 | `GITHUB_TOKEN`（Actions自動発行） | GitHub Actions | 通知Issueの作成・close、docs/ のpush |
 | `CARDS_PAT` | 非公開リポジトリ `kindle-highlights` の Actions secret | `kindle_update.py` が更新したカードをこのリポジトリへ push（§17）。このrepo限定・Contents: Read/Write のみの Fine-grained PAT |
 | `ANTHROPIC_API_KEY` | 非公開リポジトリ `kindle-highlights` の Actions secret | 新しいカードの選定・主張の下書き（§17） |
@@ -495,7 +496,7 @@ fillタイプの場合は `answers` が `{ "claim": "...", "why": "...", "scene"
 **ブラウザ側（index.htmlのJS）とGitHubで管理するファイルには一切の秘密情報を置かない。** Vercel環境変数に置くことで、GitHubのsecret scanningがPATを検出して自動失効させる問題（§12.2）も避けている。
 
 - GitHub リポジトリの Actions secret に `ANTHROPIC_API_KEY` が残っているが、旧方式（Actionsで採点）の名残で現在は使っていない（削除候補）
-- `GITHUB_PAT` は「このrepo限定・Contents: Read/Write のみ」のFine-grained PATにする方針。実際の権限範囲は要確認
+- `GITHUB_PAT` は「このrepo限定・Contents: Read/Write のみ」のFine-grained PATにする方針だったが、2026-12-02〜 Actions: Read and write も要る（朝の起動）。実際の権限範囲は要確認
 
 ## 10. Mac側との同期
 
