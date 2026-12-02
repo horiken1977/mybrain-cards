@@ -1,8 +1,9 @@
 name: Daily recall question
 
+# 定時の起動は GitHub の schedule ではなく Vercel Cron（vercel.json の crons。0 21 * * * UTC = 06:00 JST。Hobby なので 06:00〜06:59 のどこか）。
+# Vercel の受け口（api/cron_morning.py）が workflow_dispatch でこの workflow を1回起こす。
+# schedule を外したのは、GitHub の定時実行が遅れて 2026-12-01 は 16:32 JST に動いたため。二重送信を防ぐため schedule は残さない（2026-12-02 本人の選択「Q3 A」）。
 on:
-  schedule:
-    - cron: "0 17 * * *"  # 17:00 UTC = 02:00 JST (next day)。定時は毎日3時間ほど遅れて動く（07:17 の設定で 09:40〜11:19 に動いていた）ため、朝7時ごろに届くよう早めた（2026-10-12 本人の指定。それまでは 07:17 JST、2026-10-02 までは 08:00 JST）
   workflow_dispatch:
     inputs:
       limit:
