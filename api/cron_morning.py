@@ -15,6 +15,12 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 
+# lib/（gmail_sender.py など）を読めるようにする。exam の api/exam.py と同じ書き方。
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(_HERE, "..", "lib"), os.path.join(_HERE, "lib")):  # 開発中の置き場と、配備のあとの置き場の両方
+    if os.path.isdir(_p) and _p not in sys.path:
+        sys.path.insert(0, _p)
+
 REPO = "horiken1977/mybrain-cards"
 WORKFLOW = "daily-question.yml"
 REF = "main"
