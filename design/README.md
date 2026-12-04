@@ -66,6 +66,9 @@ cards/                        # mybrain直下。独立git repo（public）
   dashboard.base               # Obsidian Basesダッシュボード（今日やる／弱点／状態別／本別）
   api/
     grade.py                   # Vercelサーバーレス関数：POST /api/grade（採点・カード更新）
+    cron_morning.py            # Vercel Cron の受け口（daily-question.yml を起動）。lib/ を sys.path に足す（exam の api/exam.py と同じ書き方）
+  lib/
+    gmail_sender.py            # Gmail 送付の部品（gmail.send で1通）。正本は 99.ActionData/shared/gmail_sender/gmail_sender.py。直すのは正本で、sync.py --write で同期し --check で確かめる。送信はまだ使っていない
   design/
     README.md                  # 設計書本体（このファイル）
     TODO.md                    # 2026-10-01 に 99.ActionData/ToDo.md へ統合（案内のみ）
