@@ -64,6 +64,12 @@ class QuietHandler(cron_morning.handler):
 
 
 class CronMorningTest(unittest.TestCase):
+    def setUp(self):
+        # 今日の実行の判定は GitHub を読むので、試験では空の応答にする（起動の回数は今まで通り）
+        p = mock.patch.object(cron_morning, "fetch_json", return_value=None)
+        p.start()
+        self.addCleanup(p.stop)
+
     def get(self, auth=None, env=ENV, fake=None):
         """GET /api/cron_morning を handler に通し、(status, JSON, FakeHTTP, stderr) を返す。"""
         fake = fake or FakeHTTP()

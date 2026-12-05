@@ -1,0 +1,30 @@
+name: watchdog
+
+# 見張り：毎朝 10:00 JST に、今日の想起テストの知らせ（Issue）があるかを確かめる。
+# 起動の本体は Vercel の cron。これは「届いていない」を見つけるための見張りだけ。
+on:
+  schedule:
+    - cron: "0 1 * * *"   # 01:00 UTC = 10:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: checkout main
+        uses: actions/checkout@v4
+
+      - name: check today's notice
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/watchdog.py

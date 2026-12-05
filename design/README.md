@@ -66,13 +66,14 @@ cards/                        # mybrain直下。独立git repo（public）
   dashboard.base               # Obsidian Basesダッシュボード（今日やる／弱点／状態別／本別）
   api/
     grade.py                   # Vercelサーバーレス関数：POST /api/grade（採点・カード更新）
-    cron_morning.py            # Vercel Cron の受け口（daily-question.yml を起動）。lib/ を sys.path に足す（exam の api/exam.py と同じ書き方）
+    cron_morning.py            # Vercel Cron の受け口（daily-question.yml を起動）。lib/ を sys.path に足す（exam の api/exam.py と同じ書き方）。今日（JST）すでに daily-question の実行があれば起動しない（cron は 06:00・08:00・10:00 JST の1日3回。2026-12-05 の抜けの対策）
   lib/
     gmail_sender.py            # Gmail 送付の部品（gmail.send で1通）。正本は 99.ActionData/shared/gmail_sender/gmail_sender.py。直すのは正本で、sync.py --write で同期し --check で確かめる。送信はまだ使っていない
   design/
     README.md                  # 設計書本体（このファイル）
     TODO.md                    # 2026-10-01 に 99.ActionData/ToDo.md へ統合（案内のみ）
   scripts/
+    watchdog.py                # 見張り：10:00 JST に今日の想起テストの Issue を確かめ、なければ見張りの Issue を作る（.github/workflows/watchdog.yml）
     lib.py                     # カードのfrontmatter読み書き・選定ロジック共通処理
     select_and_post.py         # 出題カード選定・docs/today.json・docs/index.html生成・通知Issue
     kindle_update.py           # Kindle の更新をカードに反映（kindle-highlights の Actions から実行。§17）

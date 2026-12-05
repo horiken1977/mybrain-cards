@@ -1,5 +1,16 @@
 {
   "crons": [
-    { "path": "/api/cron_morning", "schedule": "0 21 * * *" }
+    {
+      "path": "/api/cron_morning",
+      "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/cron_morning",
+      "schedule": "0 23 * * *"
+    },
+    {
+      "path": "/api/cron_morning",
+      "schedule": "0 1 * * *"
+    }
   ]
 }

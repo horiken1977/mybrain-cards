@@ -13,6 +13,7 @@ import os
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
 # lib/（gmail_sender.py など）を読めるようにする。exam の api/exam.py と同じ書き方。
@@ -26,6 +27,7 @@ WORKFLOW = "daily-question.yml"
 REF = "main"
 DISPATCH_URL = f"https://api.github.com/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches"
 TIMEOUT_SEC = 20
+JST = timezone(timedelta(hours=9))
 
 
 def authorized(header, secret):
@@ -33,6 +35,39 @@ def authorized(header, secret):
     if not secret or not header:
         return False
     return hmac.compare_digest(header.encode("utf-8"), f"Bearer {secret}".encode("utf-8"))
+
+
+def fetch_json(url, headers):
+    """GET して JSON を返す。失敗は None（呼び出し側は起動を止めない）。中身は出さない。"""
+    req = urllib.request.Request(url, method="GET", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_SEC) as resp:
+            return json.loads(resp.read())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def run_started_today(token, now, reader=fetch_json):
+    """今日（JST）に、daily-question の実行が既にあるか。読めなければ False（起動は止めない）。"""
+    url = "https://api.github.com/repos/%s/actions/workflows/%s/runs?per_page=30" % (REPO, WORKFLOW)
+    headers = {
+        "Authorization": "Bearer %s" % token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "mybrain-cards-cron",
+    }
+    obj = reader(url, headers)
+    if not isinstance(obj, dict) or not isinstance(obj.get("workflow_runs"), list):
+        return False
+    start = datetime(now.year, now.month, now.day, tzinfo=JST)
+    for r in obj["workflow_runs"]:
+        try:
+            created = datetime.fromisoformat(str(r["created_at"]).replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if created.astimezone(JST) >= start:
+            return True
+    return False
 
 
 def dispatch_workflow(token):
@@ -56,13 +91,18 @@ def _failed(status, code, github_status=None):
     return status, obj
 
 
-def handle_cron(auth_header):
-    """(HTTP ステータス, 返す JSON) を返す。"""
+def handle_cron(auth_header, reader=None, now=None):
+    """(HTTP ステータス, 返す JSON) を返す。今日すでに動いていれば起動しない（1日に複数回の cron でも出題は1回）。"""
     if not authorized(auth_header, os.environ.get("CRON_SECRET", "")):
         return 401, {"ok": False, "error": "unauthorized"}
     token = os.environ.get("GITHUB_PAT", "")
     if not token:
         return _failed(500, "missing_github_pat")
+    now = now or datetime.now(JST)
+    reader = fetch_json if reader is None else reader  # 試験で差し替えられるように、呼ぶ時に決める
+    if run_started_today(token, now, reader):
+        print("cron_morning: already started today; skipped", file=sys.stderr)
+        return 200, {"ok": True, "skipped": "already_started_today"}
     try:
         github_status = dispatch_workflow(token)
     except urllib.error.HTTPError as e:
