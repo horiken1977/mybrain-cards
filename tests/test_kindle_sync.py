@@ -729,10 +729,11 @@ class LogTest(unittest.TestCase):
                     r"sk-ant-[A-Za-z0-9_-]{10,}", r"[0-9a-f]{32}"):
             self.assertIsNone(re.search(pat, src), pat)  # Notion の DB ID（32桁の16進）も書かない
 
-    def test_vercel_json_is_not_changed_by_this_diff(self):
+    def test_vercel_json_has_kindle_sync_cron_once_a_day(self):
         with open(os.path.join(HERE, "..", "vercel.json")) as f:
             cfg = json.load(f)
-        self.assertNotIn("/api/kindle_sync", [c["path"] for c in cfg["crons"]])  # K3 で足す
+        mine = [c["schedule"] for c in cfg["crons"] if c["path"] == "/api/kindle_sync"]
+        self.assertEqual(mine, ["0 14 * * *"])  # K3 で足した。23:00〜23:59 JST（設計書_cards.md:33）
 
 
 # ---------------------------------------------------------------- 入口

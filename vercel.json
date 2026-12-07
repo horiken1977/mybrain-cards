@@ -15,6 +15,10 @@
     {
       "path": "/api/watchdog",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/kindle_sync",
+      "schedule": "0 14 * * *"
     }
   ]
 }
