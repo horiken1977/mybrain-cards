@@ -1,13 +1,11 @@
 """Pick today's cards, publish an interactive page (docs/index.html +
 docs/today.json) on GitHub Pages, and fire a minimal notification Issue
 (runs in GitHub Actions)."""
-import html
 import json
 import os
 import subprocess
 from lib import (
-    load_all_cards, select_cards, book_name, title, claim,
-    other_card_for_contrast, today_jst,
+    load_all_cards, select_cards, build_question_entry, today_jst,
 )
 
 PAGES_URL = "https://horiken1977.github.io/mybrain-cards/"
@@ -15,46 +13,6 @@ GRADE_ENDPOINT = "https://mybrain-cards.vercel.app/api/grade"
 # 回答済みの元：ハブ（公開 repo）の main のカード。ページは開いたときにここから回答履歴を読む
 CARDS_API = "https://api.github.com/repos/horiken1977/mybrain-cards/contents/"
 LIMIT = int(os.environ.get("RECALL_LIMIT", "1"))
-
-QUESTION_TEXT = {
-    "recall": "本を見ずに、この考えを自分の言葉で説明してください。",
-    "apply": "今週の実際の場面を1つ挙げ、その場面でこの考えをどう使うか説明してください。",
-    "contrast": "この考えと、下の別の考え方がどこで対立・補完するかを説明してください。",
-    "refute": "この考えが成り立たない場面を1つ挙げて説明してください。",
-}
-
-# 回答の軸（型ごと。問いの本文・比較対象のあとに付ける）
-ANSWER_AXES = {
-    "recall": "①正確さ ②具体例 ③適用条件 ④次の行動",
-    "apply": "①場面 ②使い方（何をどうするか） ③適用条件 ④次の行動",
-    "contrast": "①対立・補完する点 ②具体例 ③どちらが効く条件 ④次の行動",
-    "refute": "①成り立たない場面 ②理由 ③それでも使える範囲 ④次の行動",
-}
-
-
-def build_question_entry(card, qtype, all_cards):
-    entry = {
-        "card": os.path.basename(card["path"]),
-        "qtype": qtype,
-        "title": html.escape(title(card)),
-        "book": html.escape(book_name(card)),
-    }
-    if qtype == "fill":
-        entry["claim_draft"] = html.escape(claim(card))
-        entry["fields"] = ["claim", "why", "scene"]
-    else:
-        text = QUESTION_TEXT[qtype]
-        if qtype == "contrast":
-            other = other_card_for_contrast(card, all_cards)
-            if other:
-                text += f"\n\n比較対象：「{title(other)}」（{book_name(other)}） — {claim(other)}"
-            else:
-                text += "\n\n（比較対象がまだないため、代わりに：この考えが役立たない場面も1つ挙げてください）"
-        text += f"\n\n回答の軸：{ANSWER_AXES[qtype]}"
-        entry["text"] = html.escape(text)
-        entry["fields"] = ["text"]
-    return entry
-
 
 PAGE_TEMPLATE = """<!doctype html>
 <html lang="ja">

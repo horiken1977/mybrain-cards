@@ -2,6 +2,7 @@
 import re
 import glob
 import hashlib
+import html
 import json
 import os
 import sys
@@ -43,6 +44,11 @@ def parse_scalar(v):
 def load_card(path):
     with open(path, encoding="utf-8") as f:
         text = f.read()
+    return parse_card(path, text)
+
+
+def parse_card(path, text):
+    """中身の文字列から1枚のカードを作る（フォルダを読まない。Vercel の受け口は Contents API で読んだ中身を渡す）"""
     m = FM_RE.match(text)
     if not m:
         return None
@@ -56,13 +62,15 @@ def load_card(path):
     return {"path": path, "fm": fm, "body": body, "raw": text}
 
 
-def load_all_cards(cards_dir="."):
-    cards = []
-    for path in sorted(glob.glob(os.path.join(cards_dir, "*.md"))):
-        c = load_card(path)
-        if c and c["fm"].get("type") == "card":
-            cards.append(c)
-    return cards
+def load_all_cards(cards_dir=".", files=None):
+    """カードを読む。files（{ファイル名: 中身}）を渡すと、フォルダを読まずにその中身から作る（名前順。隠しファイルは読まない）"""
+    if files is None:
+        paths = sorted(glob.glob(os.path.join(cards_dir, "*.md")))
+        loaded = [load_card(p) for p in paths]
+    else:
+        names = sorted(n for n in files if n.endswith(".md") and not n.startswith("."))
+        loaded = [parse_card(n, files[n]) for n in names]
+    return [c for c in loaded if c and c["fm"].get("type") == "card"]
 
 
 def section_span(body, name):
@@ -166,8 +174,9 @@ RECENT_MAX_AGE_DAYS = 3
 RECENT_BOOKS_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "recent_books.json")
 
 
-def recent_books(today=None):
-    """直近の本の名前の集合を返す。使わないとき（変数なし・一覧なし・壊れ・古い）は None（理由をログに1行出す）。"""
+def recent_books(today=None, books_json=None):
+    """直近の本の名前の集合を返す。使わないとき（変数なし・一覧なし・壊れ・古い）は None（理由をログに1行出す）。
+    books_json に recent_books.json の中身を渡すと、ファイルを読まずにその中身を使う"""
     window = os.environ.get("RECALL_RECENT_WINDOW", "").strip()
     if not window:
         return None
@@ -175,8 +184,10 @@ def recent_books(today=None):
         print(f"recent: RECALL_RECENT_WINDOW={window!r} は 365・183 以外なので今の並びのまま", file=sys.stderr)
         return None
     try:
-        with open(RECENT_BOOKS_PATH, encoding="utf-8") as f:
-            data = json.load(f)
+        if books_json is None:
+            with open(RECENT_BOOKS_PATH, encoding="utf-8") as f:
+                books_json = f.read()
+        data = json.loads(books_json)
         updated = datetime.strptime(data["updated"], "%Y-%m-%d").date()
         books = data["windows"][window]
         if not isinstance(books, list) or not all(isinstance(b, str) for b in books):
@@ -210,7 +221,7 @@ def is_skipped(card, today=None):
     return d > (today or today_jst())
 
 
-def select_cards(cards, limit=3):
+def select_cards(cards, limit=3, recent_json=None):
     """Pick up to `limit` (card, qtype) pairs for today, never two from the same
     book. At most MAX_FILL_PER_DAY unfilled cards (fill) come first, then due
     cards: those whose last graded answer failed first, then lower pass rate, then priority /
@@ -220,7 +231,7 @@ def select_cards(cards, limit=3):
     def prio(c):
         return PRIORITY_RANK.get(c["fm"].get("priority"), 1)
 
-    recent = recent_books()
+    recent = recent_books(books_json=recent_json)
     cards = [c for c in cards if not is_skipped(c)]
 
     def rec(c):
@@ -348,3 +359,44 @@ def next_review_after_pass(new_status, prev_status):
     if new_status == "安定" and prev_status == "安定":
         days = 60
     return (today_jst() + timedelta(days=days)).isoformat()
+
+
+# 問いの型ごとの文と回答の軸（api/grade.py の SCORE_LABELS と同じ並び）。scripts/select_and_post.py から移した
+QUESTION_TEXT = {
+    "recall": "本を見ずに、この考えを自分の言葉で説明してください。",
+    "apply": "今週の実際の場面を1つ挙げ、その場面でこの考えをどう使うか説明してください。",
+    "contrast": "この考えと、下の別の考え方がどこで対立・補完するかを説明してください。",
+    "refute": "この考えが成り立たない場面を1つ挙げて説明してください。",
+}
+
+# 回答の軸（型ごと。問いの本文・比較対象のあとに付ける）
+ANSWER_AXES = {
+    "recall": "①正確さ ②具体例 ③適用条件 ④次の行動",
+    "apply": "①場面 ②使い方（何をどうするか） ③適用条件 ④次の行動",
+    "contrast": "①対立・補完する点 ②具体例 ③どちらが効く条件 ④次の行動",
+    "refute": "①成り立たない場面 ②理由 ③それでも使える範囲 ④次の行動",
+}
+
+
+def build_question_entry(card, qtype, all_cards):
+    entry = {
+        "card": os.path.basename(card["path"]),
+        "qtype": qtype,
+        "title": html.escape(title(card)),
+        "book": html.escape(book_name(card)),
+    }
+    if qtype == "fill":
+        entry["claim_draft"] = html.escape(claim(card))
+        entry["fields"] = ["claim", "why", "scene"]
+    else:
+        text = QUESTION_TEXT[qtype]
+        if qtype == "contrast":
+            other = other_card_for_contrast(card, all_cards)
+            if other:
+                text += f"\n\n比較対象：「{title(other)}」（{book_name(other)}） — {claim(other)}"
+            else:
+                text += "\n\n（比較対象がまだないため、代わりに：この考えが役立たない場面も1つ挙げてください）"
+        text += f"\n\n回答の軸：{ANSWER_AXES[qtype]}"
+        entry["text"] = html.escape(text)
+        entry["fields"] = ["text"]
+    return entry
