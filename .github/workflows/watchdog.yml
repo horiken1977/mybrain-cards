@@ -1,10 +1,10 @@
 name: watchdog
 
-# 見張り：毎朝 10:00 JST に、今日の想起テストの知らせ（Issue）があるかを確かめる。
-# 起動の本体は Vercel の cron。これは「届いていない」を見つけるための見張りだけ。
+# 見張り：今日の想起テストの知らせ（Issue）があるかを確かめる。
+# 定時の起動は GitHub の schedule ではなく Vercel Cron（vercel.json の crons。/api/watchdog を 0 2 * * * UTC = 11:00 JST。Hobby なので 11:00〜11:59 のどこか）。
+# schedule を外したのは、Vercel の見張り（api/watchdog.py）に替えたため。並べると毎朝「届いていない」を二重に知らせる。
+# workflow_dispatch は戻し用に残す（手動の起動は Actions の画面から）。
 on:
-  schedule:
-    - cron: "0 1 * * *"   # 01:00 UTC = 10:00 JST
   workflow_dispatch:
 
 permissions:

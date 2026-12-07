@@ -11,6 +11,10 @@
     {
       "path": "/api/cron_morning",
       "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/watchdog",
+      "schedule": "0 2 * * *"
     }
   ]
 }
