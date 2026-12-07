@@ -761,7 +761,7 @@ class TestValidation(GradeTestBase):
             with self.subTest(status=exp):
                 status, head, body = run(payload, setup)
                 self.assertEqual(status, exp)
-                self.assertIn("Access-Control-Allow-Origin: https://horiken1977.github.io", head)
+                self.assertIn("Access-Control-Allow-Origin: " + grade.ALLOWED_ORIGIN, head)
                 self.assertIn("Content-Type: application/json", head)
                 self.assertIn("ok", body)
 
@@ -1061,11 +1061,50 @@ class TestDailyLimitAndOrigin(GradeTestBase):
 
     def test_origin_allowed_only_from_the_page(self):
         self.assertIsNone(grade.origin_error(grade.ALLOWED_ORIGIN))
-        for origin in (None, "", "https://evil.example", "http://horiken1977.github.io",
-                       "https://horiken1977.github.io.evil.example"):
+        for origin in (None, "", "https://evil.example", "http://mybrain-cards.vercel.app",
+                       "https://mybrain-cards.vercel.app.evil.example", "https://horiken1977.github.io", "*"):
             with self.subTest(origin=origin):
                 err = grade.origin_error(origin)
                 self.assertEqual((err.status, err.code), (403, "forbidden_origin"))
+
+    def test_allowed_origin_default_is_the_vercel_production_origin(self):
+        self.assertEqual(grade.DEFAULT_ALLOWED_ORIGIN, "https://mybrain-cards.vercel.app")
+        for value in (None, "", "   "):
+            with self.subTest(value=value):
+                self.assertEqual(grade.resolve_allowed_origin(value), "https://mybrain-cards.vercel.app")
+
+    def test_allowed_origin_comes_from_the_environment(self):
+        self.assertEqual(grade.resolve_allowed_origin("https://mybrain-cards-git-x.vercel.app"),
+                         "https://mybrain-cards-git-x.vercel.app")
+        # 末尾の / と前後の空白は落とす（origin に / は付かない）
+        self.assertEqual(grade.resolve_allowed_origin(" https://cards.example.com/ "), "https://cards.example.com")
+
+    def test_allowed_origin_never_becomes_wildcard(self):
+        for value in ("*", "https://*.vercel.app", " * "):
+            with self.subTest(value=value):
+                with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    self.assertEqual(grade.resolve_allowed_origin(value), grade.DEFAULT_ALLOWED_ORIGIN)
+                self.assertIn("invalid_allowed_origin", err.getvalue())
+
+    def test_module_reads_ALLOWED_ORIGIN_at_import(self):
+        # 別プロセスで import して確かめる（このプロセスの grade を作り直さない）
+        import os
+        import subprocess
+        import sys
+        api = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "api")
+        code = "import grade; print(grade.ALLOWED_ORIGIN)"
+
+        def run(env_value):
+            env = {k: v for k, v in os.environ.items() if k != "ALLOWED_ORIGIN"}
+            if env_value is not None:
+                env["ALLOWED_ORIGIN"] = env_value
+            out = subprocess.run([sys.executable, "-c", code], cwd=api, env=env,
+                                 capture_output=True, text=True, check=True)
+            return out.stdout.strip()
+
+        self.assertEqual(run(None), "https://mybrain-cards.vercel.app")
+        self.assertEqual(run("https://preview.example.vercel.app"), "https://preview.example.vercel.app")
+        self.assertEqual(run("*"), "https://mybrain-cards.vercel.app")
 
     def test_do_POST_refuses_other_origin_before_reading_body(self):
         h = grade.handler.__new__(grade.handler)
