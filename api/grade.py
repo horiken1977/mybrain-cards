@@ -20,7 +20,23 @@ REPO = "horiken1977/mybrain-cards"
 GITHUB_PAT = os.environ.get("GITHUB_PAT", "")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 MODEL = "claude-haiku-4-5-20251001"
-ALLOWED_ORIGIN = "https://horiken1977.github.io"
+DEFAULT_ALLOWED_ORIGIN = "https://mybrain-cards.vercel.app"
+
+
+def resolve_allowed_origin(value):
+    """許す origin を環境変数 ALLOWED_ORIGIN の値から決める（設計書 5-2）。
+    空・未設定は既定（Vercel の本番の origin）。`*` は使わない（見つけたら既定に戻して stderr に残す）。
+    末尾の `/` は origin に付かないので落とす。"""
+    v = (value or "").strip().rstrip("/")
+    if not v:
+        return DEFAULT_ALLOWED_ORIGIN
+    if "*" in v:
+        print("grade: ALLOWED_ORIGIN に * は使えない。既定の origin に戻した (invalid_allowed_origin)", file=sys.stderr)
+        return DEFAULT_ALLOWED_ORIGIN
+    return v
+
+
+ALLOWED_ORIGIN = resolve_allowed_origin(os.environ.get("ALLOWED_ORIGIN"))
 
 JST = timezone(timedelta(hours=9))
 FM_RE = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)

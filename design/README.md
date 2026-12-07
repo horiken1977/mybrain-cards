@@ -4,7 +4,7 @@
 
 設計の出発点は mybrain側の `wiki/analysis/kindle-reading-retention-design.md`（Qiita「気合ではなくログで管理する学習法」を参考にした最初の設計）。本書は**現在動いている実装（GitHub Pages＋Vercelサーバーレス関数でWebページ内に回答・採点・結果表示を完結させる方式）を正として**記述する。旧方式からの経緯は §12 にまとめる。
 
-> 最終同期：2026-10-01（コミット `23948d9` 時点の実装に合わせて全面改訂。同日、MVP運用（1日1問）を反映）。2026-10-02 に Kindle の更新をカードへ自動で反映する仕組み（§17）を追加。2026-11-07 に、ページが回答済みをハブのカードの回答履歴から読む道（§8「回答済みを読む道」）を追加
+> 最終同期：2026-10-01（コミット `23948d9` 時点の実装に合わせて全面改訂。同日、MVP運用（1日1問）を反映）。2026-10-02 に Kindle の更新をカードへ自動で反映する仕組み（§17）を追加。2026-11-07 に、ページが回答済みをハブのカードの回答履歴から読む道（§8「回答済みを読む道」）を追加。2026-12-07 に、起動を Vercel の Cron だけにする新しい仕組み（朝の受け口・見張り・今日の問いの画面・Kindle 同期の受け口・Gmail での知らせ）を §18 に書き足した。§18 の仕組みは main に取り込んで配備したとき（§18.8 の C3）から動く。それまでは §2〜§17 の今の仕組みが動く
 >
 > **現在のフェーズ：全書籍（114冊・293枚）で1日3問の運用（2026-10-01）**。全書籍への展開は §16。MVP（1日1問）の経緯と残りの確認事項は §12.4。回答内容の記録は未実装で、設計案を §15 に置く。
 
@@ -56,7 +56,7 @@ GitHub Pagesは静的サイトのためそれ単体ではフォーム送信を�
               git pull / push して同じcardsリポジトリと同期
 ```
 
-出題の前、毎晩 23:59 JST（2026-10-12 に 05:17 から前の晩に移した。定時は3〜5時間遅れるので、02:00 JST の出題より先に済むように。kindle-highlights の `kindle-sync.yml`）に、非公開リポジトリ `kindle-highlights` の GitHub Actions が Notion から Kindle ハイライトを同期し、続けて `scripts/kindle_update.py` でこのリポジトリのカードを更新する（メモの追従・新しい本のカード作成など。§17）。
+出題の前、毎晩 23:59 JST（2026-10-12 に 05:17 から前の晩に移した。定時は3〜5時間遅れるので、02:00 JST の出題より先に済むように。kindle-highlights の `kindle-sync.yml`）に、非公開リポジトリ `kindle-highlights` の GitHub Actions が Notion から Kindle ハイライトを同期し、続けて `scripts/kindle_update.py` でこのリポジトリのカードを更新する（メモの追従・新しい本のカード作成など。§17）。2026-12-07 に、上の図の起動（Vercel Cron → daily-question.yml、GitHub の見張り・Kindle の Actions）を Vercel の Cron だけにする形を実装した（§18）。新しい形では、受け口が自分で問いを選んで `plans/<日付>.json` を書き、Gmail で1通送る。画面は Vercel の固定のページ（`public/index.html`）になる。配備までは上の図の形で動く。
 
 ## 3. リポジトリ構成
 
@@ -66,14 +66,14 @@ cards/                        # mybrain直下。独立git repo（public）
   dashboard.base               # Obsidian Basesダッシュボード（今日やる／弱点／状態別／本別）
   api/
     grade.py                   # Vercelサーバーレス関数：POST /api/grade（採点・カード更新）
-    cron_morning.py            # Vercel Cron の受け口（daily-question.yml を起動）。lib/ を sys.path に足す（exam の api/exam.py と同じ書き方）。今日（JST）すでに daily-question の実行があれば起動しない（cron は 06:00・08:00・10:00 JST の1日3回。2026-12-05 の抜けの対策）
+    cron_morning.py            # Vercel Cron の受け口（daily-question.yml を起動）。lib/ を sys.path に足す（exam の api/exam.py と同じ書き方）。今日（JST）すでに daily-question の実行があれば起動しない（cron は 06:00・08:00・10:00 JST の1日3回。2026-12-05 の抜けの対策）。2026-12-07 の差分で、workflow を起こさず、受け口の中で問いを選んで `plans/<日付>.json` を書き Gmail で送る形に替えた（§18.2）。同じ差分で `api/watchdog.py`・`api/today.py`・`api/kindle_sync.py` を足した（§18.3〜§18.5）
   lib/
-    gmail_sender.py            # Gmail 送付の部品（gmail.send で1通）。正本は 99.ActionData/shared/gmail_sender/gmail_sender.py。直すのは正本で、sync.py --write で同期し --check で確かめる。送信はまだ使っていない
+    gmail_sender.py            # Gmail 送付の部品（gmail.send で1通）。正本は 99.ActionData/shared/gmail_sender/gmail_sender.py。直すのは正本で、sync.py --write で同期し --check で確かめる。§18 の朝・見張り・Kindle 同期の受け口が使う（配備の前の main ではまだ使っていない）。同じ差分で `cron_log.py`（ログ1行）・`github_store.py`（Contents API の読み書き）・`kindle/`（Kindle 同期の部品）を足した（§18）
   design/
     README.md                  # 設計書本体（このファイル）
     TODO.md                    # 2026-10-01 に 99.ActionData/ToDo.md へ統合（案内のみ）
   scripts/
-    watchdog.py                # 見張り：10:00 JST に今日の想起テストの Issue を確かめ、なければ見張りの Issue を作る（.github/workflows/watchdog.yml）
+    watchdog.py                # 見張り：10:00 JST に今日の想起テストの Issue を確かめ、なければ見張りの Issue を作る（.github/workflows/watchdog.yml）。2026-12-07 の差分で watchdog.yml の schedule を外し、Vercel の `/api/watchdog` に替えた（§18.3）。watchdog.yml は手動の起動だけを戻し用に残す
     lib.py                     # カードのfrontmatter読み書き・選定ロジック共通処理
     select_and_post.py         # 出題カード選定・docs/today.json・docs/index.html生成・通知Issue
     kindle_update.py           # Kindle の更新をカードに反映（kindle-highlights の Actions から実行。§17）
@@ -89,7 +89,7 @@ cards/                        # mybrain直下。独立git repo（public）
 
 - **GitHub repo**: `horiken1977/mybrain-cards`（**public**。GitHub PagesがFreeプランではprivate repoで使えないため2026-09-30にpublic化）
 - **GitHub Pages**: `main` ブランチの `/docs` から配信（`https://horiken1977.github.io/mybrain-cards/`）
-- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）。2026-12-02〜 `vercel.json` は Vercel Cron の `crons` だけを書く（`functions` は書かない）
+- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）。2026-12-02〜 `vercel.json` は Vercel Cron の `crons` だけを書く（`functions` は書かない）。2026-12-07 の差分で `/api/watchdog` を足して4本になった（時刻は §18.1）
 - **デプロイ**：Mac の `cards/` で Vercel CLI（`vercel --prod`）を実行する。GitHub連携による自動デプロイは未確認のため、`api/grade.py` を変更したら手動デプロイが必要
 - **Deployment Protection**：Vercel ダッシュボードの「Vercel Authentication（Require Log In）」を **OFF** にしている（2026-09-30）。ONのままだと、独自ドメインなしでは `mybrain-cards.vercel.app` にも保護がかかり、ブラウザ（Pages）から採点APIを呼べないため
 
@@ -134,15 +134,15 @@ tags: []
 
 ### 直近の本を先に出す（案 B。2026-10-15〜、ToDo B-4）
 
-最後のハイライトが直近1年（または半年）の本のカードを、補完にも採点ありの問いにも先に出す。上の並びの**最初の鍵**に「直近の本か」を足すだけで、鍵の残り（priority・自分のメモ・前回不合格・正答率・超過日数）と、1日の問数・同じ本は1日1枚・補完の上限は変えない（`lib.py:195-216`）。直近の本のカードが尽きたら、残りは今までの並びで続く。
+最後のハイライトが直近1年（または半年）の本のカードを、補完にも採点ありの問いにも先に出す。上の並びの**最初の鍵**に「直近の本か」を足すだけで、鍵の残り（priority・自分のメモ・前回不合格・正答率・超過日数）と、1日の問数・同じ本は1日1枚・補完の上限は変えない（`lib.py:234-247`）。直近の本のカードが尽きたら、残りは今までの並びで続く。
 
 | 項目 | 内容 |
 |---|---|
 | 有効にする | リポジトリ変数 `RECALL_RECENT_WINDOW` を `365`（1年）か `183`（半年）にする。`daily-question.yml` が `vars.RECALL_RECENT_WINDOW` を環境変数に渡す（`daily-question.yml:34-35`）。変更は `gh variable set RECALL_RECENT_WINDOW --body 365 -R horiken1977/mybrain-cards`（コード変更不要）、戻すのは変数を消す |
-| 使わない（今の並び） | 変数が未設定・空、`365`・`183` 以外、一覧が無い・読めない・壊れている、一覧の作った日が3日より前。どの場合もログに理由を1行出す（`lib.py:164-191`） |
-| 本の一覧 | リポジトリ直下の `recent_books.json`。`{"updated": "YYYY-MM-DD", "windows": {"365": [本の名前…], "183": […]}}`。本の名前はカードの `book:`（`lib.book_name`）。ハイライトの日付は書かない（`kindle_update.py:271-286`）。カードの frontmatter・`api/grade.py` は変えない |
-| 古い一覧は使わない | `updated` が今日（JST）から `RECENT_MAX_AGE_DAYS`（3）日を超えて前なら使わない。Kindle の毎晩の更新が止まっても、古い一覧で並びが固まらず今の並びに戻る（`lib.py:165・187-190`） |
-| 窓は毎日ずれる | 直近の本は「今日から365日（183日）以内に最後のハイライトがある本」で、一覧を作る毎晩の日付で計り直す（`kindle_update.py:277-286`）。読んでもハイライトしない本は動かない。1年ハイライトしなければ、窓の本は古いものから1冊ずつ外れる。外れた本は先頭から外れて今の並びに戻り、古い本に新しくハイライトすればその本は窓に戻る。窓の中の本が0冊になれば並びは今と同じ |
+| 使わない（今の並び） | 変数が未設定・空、`365`・`183` 以外、一覧が無い・読めない・壊れている、一覧の作った日が3日より前。どの場合もログに理由を1行出す（`lib.py:172-203`） |
+| 本の一覧 | リポジトリ直下の `recent_books.json`。`{"updated": "YYYY-MM-DD", "windows": {"365": [本の名前…], "183": […]}}`。本の名前はカードの `book:`（`lib.book_name`）。ハイライトの日付は書かない（`kindle_update.py:271-285`）。カードの frontmatter・`api/grade.py` は変えない |
+| 古い一覧は使わない | `updated` が今日（JST）から `RECENT_MAX_AGE_DAYS`（3）日を超えて前なら使わない。Kindle の毎晩の更新が止まっても、古い一覧で並びが固まらず今の並びに戻る（`lib.py:173・198-201`） |
+| 窓は毎日ずれる | 直近の本は「今日から365日（183日）以内に最後のハイライトがある本」で、一覧を作る毎晩の日付で計り直す（`kindle_update.py:277-285`）。読んでもハイライトしない本は動かない。1年ハイライトしなければ、窓の本は古いものから1冊ずつ外れる。外れた本は先頭から外れて今の並びに戻り、古い本に新しくハイライトすればその本は窓に戻る。窓の中の本が0冊になれば並びは今と同じ |
 | 答え忘れた日 | 状態・次の期限は答えたときだけ変わる。翌朝の出題が前の日のページを上書きし、答えなかったカードは翌日もほぼ同じ順で出る（問いは取り戻さないので、その日の3問分だけ後ろにずれる） |
 
 直近の本のカードは、一覧の「本の名前」とカードの `book:` が一致したものだけが先になる。一致しない本（カードの `book:` を直した等）は、次の晩に一覧が作り直されるまで先にならない。
@@ -153,11 +153,11 @@ tags: []
 
 | 決まり | 中身 |
 |---|---|
-| ボタン | 問いごと（補完・採点とも）に「スキップ」。押すと確かめの一言を出し、`qtype: "skip"` を送る（`scripts/select_and_post.py:220`） |
-| 記録 | 採点 API は Claude を呼ばず、次回確認日を今日から `SKIP_DAYS`（7）日後にし、回答履歴に `- 日付 \| スキップ \| - \| スキップ \| 7日間出さない`（字下げで問い）を足す。状態・連続合格・最後の確認日は変えない。1日の上限には数える（`api/grade.py:45,465-474`） |
+| ボタン | 問いごと（補完・採点とも）に「スキップ」。押すと確かめの一言を出し、`qtype: "skip"` を送る（`scripts/select_and_post.py:178`） |
+| 記録 | 採点 API は Claude を呼ばず、次回確認日を今日から `SKIP_DAYS`（7）日後にし、回答履歴に `- 日付 \| スキップ \| - \| スキップ \| 7日間出さない`（字下げで問い）を足す。状態・連続合格・最後の確認日は変えない。1日の上限には数える（`api/grade.py:61,481-488`） |
 | 出題 | 回答履歴の最新の行がスキップで次回確認日が今日より後のカードは、補完・採点の両方の候補から外す（`scripts/lib.py:199-210,224`）。期限が来たら、未記入なら補完、記入済みなら期限到来の問いとして戻る |
 | 同じ本 | スキップしたカードと同じ本のほかのカードは翌日も出てよい（同じ本は1日1枚の決まりは今のまま。本人の決定 2026-11-15） |
-| ページの見え方 | 押したあとは「スキップ済み」。ほかの端末で開いても、回答履歴のその日のスキップの行で「スキップ済み」と出す（`scripts/select_and_post.py:267,299`） |
+| ページの見え方 | 押したあとは「スキップ済み」。ほかの端末で開いても、回答履歴のその日のスキップの行で「スキップ済み」と出す（`scripts/select_and_post.py:225,257`） |
 | 正答率・前回不合格 | スキップの行は採点の回数にも、前回不合格の判定にも数えない（合否の欄が「スキップ」のため） |
 
 ### 問いの型（`streak` で決まる）
@@ -262,8 +262,8 @@ result                    error
  ございます」のみ）          └──────────▶ submitting へ戻る
 ```
 
-- 回答済みの問いは、フォームの代わりに「回答済み」（補完は「記入済み」）と結果だけを出す（再送信はさせない。誤答の再挑戦は翌日以降の通常の出題サイクルに任せる。出典：`scripts/select_and_post.py:246-255`）
-- 回答済みかどうかは、ページを開いたときに localStorage の写しで最初に決め、続けてハブのカードの回答履歴で決め直す（別の端末で答えた問いも回答済みになる。§8「回答済みを読む道」。出典：`scripts/select_and_post.py:328-335`）
+- 回答済みの問いは、フォームの代わりに「回答済み」（補完は「記入済み」）と結果だけを出す（再送信はさせない。誤答の再挑戦は翌日以降の通常の出題サイクルに任せる。出典：`scripts/select_and_post.py:221-230`）
+- 回答済みかどうかは、ページを開いたときに localStorage の写しで最初に決め、続けてハブのカードの回答履歴で決め直す（別の端末で答えた問いも回答済みになる。§8「回答済みを読む道」。出典：`scripts/select_and_post.py:304-312`）
 - 全カードが回答済みなら、ページ下部に「今日の分はすべて回答済みです。」を出す
 
 ### テストモード（2026-10-01追加）
@@ -458,7 +458,7 @@ fillタイプの場合は `answers` が `{ "claim": "...", "why": "...", "scene"
 - 値：関数からのレスポンス全体（JSON文字列）。`ok: true` のときだけ保存
 - 用途：同じ日にページを再読み込みしたとき、最初の表示を速くするためだけの**キャッシュ**。消えても（使えなくても）カード本体にも「回答済み」の判定にも影響しない＝正本はあくまでカードファイル（回答履歴）
 - localStorage は端末ごとなので、端末をまたいだ「回答済み」は次の節の読み取りで決める。2026-11-07 より前は端末間で同期されず、PC で答えた問いがスマホでは未回答に見えていた（出典：`.claude/flows/20261107_recall-cross-device.md` 依頼票・目的）
-- ハブから読んだ結果も同じキーに書き戻す（次に開いたときの最初の表示に使う。出典：`scripts/select_and_post.py:308`）
+- ハブから読んだ結果も同じキーに書き戻す（次に開いたときの最初の表示に使う。出典：`scripts/select_and_post.py:285`）
 
 ### 回答済みを読む道（2026-11-07〜）
 
@@ -466,21 +466,21 @@ fillタイプの場合は `answers` が `{ "claim": "...", "why": "...", "scene"
 
 | 項目 | 内容 |
 |---|---|
-| 読む場所 | `GET https://api.github.com/repos/horiken1977/mybrain-cards/contents/<カード名>?ref=main`。ヘッダは `Accept: application/vnd.github.raw`（本文をそのまま受け取る）、`cache: 'no-store'`（出典：`scripts/select_and_post.py:16`・`:294-300`） |
+| 読む場所 | `GET https://api.github.com/repos/horiken1977/mybrain-cards/contents/<カード名>?ref=main`。ヘッダは `Accept: application/vnd.github.raw`（本文をそのまま受け取る）、`cache: 'no-store'`（出典：`scripts/select_and_post.py:14`・`:271-277`） |
 | 鍵 | なし。公開 repo の読み取りなので、ブラウザから鍵なしで呼ぶ。ページと GitHub に新しい秘密は置かない（§9・§11） |
-| いつ読むか | ページを開いたとき、今日の問いのうち、localStorage の写しで回答済みになっていないものだけ（問いごとに1回。写しで回答済みなら読み直さない）。テストモード（`today.json` の `test: true`）では読まない（出典：`scripts/select_and_post.py:302-303`・`:327`・`:335`） |
-| どの行を読むか | カード本文の最後の `## 回答履歴` から下を、上から1行ずつ見て、**日付がページの日付（`today.json` の `date`）と同じ最初の行**。履歴は新しい行ほど上なので、これがその日の最新の行（出典：`api/grade.py:110-122` の `append_history`、`scripts/select_and_post.py:260-278`） |
-| 行の形 | `- 日付 \| 型 \| 点数 \| 合否 \| 一言`。`api/grade.py` の `HIST_RE`（`api/grade.py:100`）と同じ形で、字下げしたサブ項目（`  - 内訳: …`・`  - 模範解答例: …`。出典：`api/grade.py:441-442`）も続けて読む |
-| 補完の問い | 型が `補完` の行があれば「記入済み」（出典：`api/grade.py:367-` の `apply_fill`。履歴の行は `補完 \| - \| - \| 初回記入(web)` など。`scripts/select_and_post.py:267-268`・`:281`）。採点の問いは `補完` の行を、補完の問いは採点の行を、その日の行として数えない |
-| 採点の問い | 点数（`6/8` の 6）・合否・一言・内訳（正確さなど4つの数字）・模範解答例から、API の返事と同じ形の結果を作って出す。合否は「合格」で始まるかで決める（`合格(テスト)` も合格。出典：`scripts/select_and_post.py:280-292`、内訳の書き方は `api/grade.py:435-437`） |
-| 出し方 | 結果だけを出し、入力欄・ボタンは出さない（二重回答を API は今までどおり受け付けるが、ページは回答済みの問いを送らせない。出典：`.claude/flows/20261107_recall-cross-device.md` 【決定】2、`scripts/select_and_post.py:246-255`）。全部回答済みなら「今日の分はすべて回答済みです。」を出す（`scripts/select_and_post.py:101`・`:237-244`） |
+| いつ読むか | ページを開いたとき、今日の問いのうち、localStorage の写しで回答済みになっていないものだけ（問いごとに1回。写しで回答済みなら読み直さない）。テストモード（`today.json` の `test: true`）では読まない（出典：`scripts/select_and_post.py:280`・`:304`・`:312`） |
+| どの行を読むか | カード本文の最後の `## 回答履歴` から下を、上から1行ずつ見て、**日付がページの日付（`today.json` の `date`）と同じ最初の行**。履歴は新しい行ほど上なので、これがその日の最新の行（出典：`api/grade.py:130-142` の `append_history`、`scripts/select_and_post.py:233-254`） |
+| 行の形 | `- 日付 \| 型 \| 点数 \| 合否 \| 一言`。`api/grade.py` の `HIST_RE`（`api/grade.py:120`）と同じ形で、字下げしたサブ項目（`  - 内訳: …`・`  - 模範解答例: …`。出典：`api/grade.py:461-462`）も続けて読む |
+| 補完の問い | 型が `補完` の行があれば「記入済み」（出典：`api/grade.py:387-` の `apply_fill`。履歴の行は `補完 \| - \| - \| 初回記入(web)` など。`scripts/select_and_post.py:242-244`・`:258`）。採点の問いは `補完` の行を、補完の問いは採点の行を、その日の行として数えない |
+| 採点の問い | 点数（`6/8` の 6）・合否・一言・内訳（正確さなど4つの数字）・模範解答例から、API の返事と同じ形の結果を作って出す。合否は「合格」で始まるかで決める（`合格(テスト)` も合格。出典：`scripts/select_and_post.py:256-269`、内訳の書き方は `api/grade.py:455-457`） |
+| 出し方 | 結果だけを出し、入力欄・ボタンは出さない（二重回答を API は今までどおり受け付けるが、ページは回答済みの問いを送らせない。出典：`.claude/flows/20261107_recall-cross-device.md` 【決定】2、`scripts/select_and_post.py:221-230`）。全部回答済みなら「今日の分はすべて回答済みです。」を出す（`scripts/select_and_post.py:60`・`:213-219`） |
 | 反映の遅れ | 見込みは1分程度（フロー【決定】1。出典：`.claude/flows/20261107_recall-cross-device.md`）。実測は T8 の本人の確かめで見る【要確認】 |
 
 **上限**：GitHub の REST API は、鍵なしだと**1時間に60回（呼び出し元の IP ごと）**まで（出典：https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api 。フロー【決定】1 にも同じ数字がある）。ページを1回開くと、写しで回答済みになっていない問いの数だけ（1日3問の運用なので、最大3回）読む。同じ回線（同じ IP）から1時間に20回開くと上限に当たりうる。
 
-**読めないときの動き**：上限（403・429）・通信の失敗・カードが読めないとき（`res.ok` でない）は、エラーを出さず、そのまま **localStorage の写しがあればその表示、なければ未回答のまま**にする（出典：`scripts/select_and_post.py:298`・`:311`）。つまり、読めないときの弱みは「別の端末で答えた問いが、その端末の写しがなければ未回答に見える」ことだけで、従来（2026-11-07 より前）と同じ表示に戻る。未回答に見えた問いに送ると API は受け付け、採点と記録が1回増える（二重回答を拒まない。補完は API が `already_filled`（409）を返す。出典：`api/grade.py:367-373`）。
+**読めないときの動き**：上限（403・429）・通信の失敗・カードが読めないとき（`res.ok` でない）は、エラーを出さず、そのまま **localStorage の写しがあればその表示、なければ未回答のまま**にする（出典：`scripts/select_and_post.py:275`・`:288`）。つまり、読めないときの弱みは「別の端末で答えた問いが、その端末の写しがなければ未回答に見える」ことだけで、従来（2026-11-07 より前）と同じ表示に戻る。未回答に見えた問いに送ると API は受け付け、採点と記録が1回増える（二重回答を拒まない。補完は API が `already_filled`（409）を返す。出典：`api/grade.py:387-392`）。
 
-**順序の決まり**：読んでいる間に、このページで送って回答済みにした問いは、読み取りの結果で上書きしない（出典：`scripts/select_and_post.py:309-310`）。
+**順序の決まり**：読んでいる間に、このページで送って回答済みにした問いは、読み取りの結果で上書きしない（出典：`scripts/select_and_post.py:286-287`）。
 
 **変えていないもの**：`api/grade.py`（採点・補完・回答履歴の書き方）と Vercel の環境変数。読み取りは回答履歴の形に依存するので、`append_history` の形を変えるときはページの `todayEntry`・`entryToResult` も同じ作業で直す。
 
@@ -491,16 +491,17 @@ fillタイプの場合は `answers` が `{ "claim": "...", "why": "...", "scene"
 | 秘密情報 | 置き場所 | 用途 |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Vercel環境変数（Production） | 採点 |
-| `GITHUB_PAT` | Vercel環境変数（Production） | Contents APIでカードファイルを読み書き。2026-12-02〜 `api/cron_morning.py` が daily-question.yml を workflow_dispatch で起動する（Actions: Read and write が要る） |
+| `GITHUB_PAT` | Vercel環境変数（Production） | Contents APIでカードファイルを読み書き。2026-12-02〜 `api/cron_morning.py` が daily-question.yml を workflow_dispatch で起動する（Actions: Read and write が要る）。§18 の形では、朝・見張りが `plans/<日付>.json` を書き、Kindle 同期が `kindle-highlights` も読み書きする（Contents の write が要る。§18.7） |
 | `CRON_SECRET` | Vercel環境変数（Production） | Vercel Cron が `Authorization: Bearer` で送る合言葉。`api/cron_morning.py` が照合する（16字以上。変えたら再デプロイ） |
 | `GITHUB_TOKEN`（Actions自動発行） | GitHub Actions | 通知Issueの作成・close、docs/ のpush |
 | `CARDS_PAT` | 非公開リポジトリ `kindle-highlights` の Actions secret | `kindle_update.py` が更新したカードをこのリポジトリへ push（§17）。このrepo限定・Contents: Read/Write のみの Fine-grained PAT |
 | `ANTHROPIC_API_KEY` | 非公開リポジトリ `kindle-highlights` の Actions secret | 新しいカードの選定・主張の下書き（§17） |
+| `MAIL_SEND_ENABLED`・`GMAIL_CLIENT_ID`・`GMAIL_CLIENT_SECRET`・`GMAIL_REFRESH_TOKEN`・`MAIL_FROM`・`MAIL_TO`・`NOTION_TOKEN`・`NOTION_DB_ID` ほか | Vercel環境変数（Production） | §18 の受け口が使う（2026-12-07 の差分。配備の前は使わない）。名前と使う受け口の一覧は §18.7 |
 
 **ブラウザ側（index.htmlのJS）とGitHubで管理するファイルには一切の秘密情報を置かない。** Vercel環境変数に置くことで、GitHubのsecret scanningがPATを検出して自動失効させる問題（§12.2）も避けている。
 
 - GitHub リポジトリの Actions secret に `ANTHROPIC_API_KEY` が残っているが、旧方式（Actionsで採点）の名残で現在は使っていない（削除候補）
-- `GITHUB_PAT` は「このrepo限定・Contents: Read/Write のみ」のFine-grained PATにする方針だったが、2026-12-02〜 Actions: Read and write も要る（朝の起動）。実際の権限範囲は要確認
+- `GITHUB_PAT` は「このrepo限定・Contents: Read/Write のみ」のFine-grained PATにする方針だったが、2026-12-02〜 Actions: Read and write も要る（朝の起動）。実際の権限範囲は要確認。§18 の形に替えると Actions の権限は要らなくなり、代わりに `kindle-highlights`（非公開）への Contents の write が要る（K3 から。書けるかは本人が画面で確かめる【要確認】）
 
 ## 10. Mac側との同期
 
@@ -705,7 +706,141 @@ raw の全文を扱う処理は非公開側の Actions で行う。このリポ�
 §5「直近の本を先に出す」が読む本の一覧を、Kindle の Actions が毎晩書く。
 
 - raw のハイライト日は公開のこのリポジトリに入れない決まりなので、書くのは本の名前と一覧を作った日 `updated` だけ（`kindle_update.py:3-4・20-24`）
-- 窓は365日と183日の2つ。raw/kindle の frontmatter `last_highlighted` が今日から窓の日数以内（今日を含み、未来の日付は除く）の原本を持つカードの `book:` を並べる（`kindle_update.py:271-286`）
+- 窓は365日と183日の2つ。raw/kindle の frontmatter `last_highlighted` が今日から窓の日数以内（今日を含み、未来の日付は除く）の原本を持つカードの `book:` を並べる（`kindle_update.py:271-285`）
 - 新しいハイライトがない晩も毎晩書く。毎晩日付で計り直すので、窓の本は日々入れ替わる
 - `kindle-sync.yml` の「Commit updated cards」が `'*.md'` に加えて `recent_books.json` も commit する（`kindle-sync.yml:99-102`）。書いた直後の朝の出題がその日の一覧を読む
 - 毎晩の更新が止まると一覧が古いまま残る。出題側が `updated` を見て、3日より前なら今の並びに戻す（§5）
+
+## 18. Vercel の Cron だけで起動する形（2026-12-07 実装。配備は §18.8 の C3 から）
+
+起動を Vercel の Cron だけにし、GitHub は Contents API で読み書きされるデータの置き場としてだけ使う。朝の出題・見張り・Kindle 同期の3つとも、Actions の Workflow を起こさない。設計の正本は 99.ActionData の `.claude/flows/20261204_vercel-only-design/設計書_cards.md`、段ごとの手順は同じく `.claude/flows/20261206_vercel-cron-impl/手順書_cards.md`（どちらも公開リポジトリの外）。この節は差分を当てたコードを読んで書いた。出典はこのリポジトリの直下からの相対のパスと行。
+
+main に取り込んで配備する（C3）までは、§2〜§17 の今の仕組みが動く。送信は環境変数 `MAIL_SEND_ENABLED` が `1` のときだけで、`1` にするのは C4（§18.8）。
+
+### 18.1 起動の時刻（`vercel.json`）
+
+| path | schedule（UTC） | 動く時（JST） | 出典 |
+|---|---|---|---|
+| `/api/cron_morning` | `0 21 * * *` | 06:00〜06:59 | `vercel.json:3-6` |
+| `/api/cron_morning` | `0 23 * * *` | 08:00〜08:59 | `vercel.json:7-10` |
+| `/api/cron_morning` | `0 1 * * *` | 10:00〜10:59 | `vercel.json:11-14` |
+| `/api/watchdog` | `0 2 * * *` | 11:00〜11:59 | `vercel.json:15-18` |
+| `/api/kindle_sync` | `0 14 * * *`（K3 で足す。今の差分には入れていない） | 23:00〜23:59 | `api/kindle_sync.py:4` |
+
+- Hobby プランなので、指定した時の1時間のうちのどこかで動く（`.github/workflows/watchdog.yml:4`）。
+- 見張りを朝の3本目（01 時台 UTC）と別の時にするのは、同じ時だと順番が決まらないため。Kindle 同期は翌朝の出題より前に済ませるため 23 時台にする（設計書_cards.md §2）。
+- `watchdog.yml` の schedule は外し、手動の起動（`workflow_dispatch`）だけを戻し用に残す（`.github/workflows/watchdog.yml:3-8`）。`daily-question.yml` も戻し用に残るが、新しい朝の受け口はこれを起こさない（`api/cron_morning.py:1-3`）。
+
+### 18.2 朝の受け口（`GET /api/cron_morning`）
+
+受け口の中で今日の問いを選び、`plans/<日付>.json` を Contents API で書き、Gmail API で1通送る（`api/cron_morning.py:1-3`）。段は次のとおり（`api/cron_morning.py:5-12`）。
+
+| 段 | すること | 出典 |
+|---|---|---|
+| 1 | 認証。`Authorization` を latin-1 で読み、`Bearer <CRON_SECRET>` と `hmac.compare_digest` で比べる。未設定・不一致は 401 で、外を呼ばない。`GITHUB_PAT` がなければ 500 `server_not_configured`（どの鍵かは出さない） | `api/cron_morning.py:78-84`・`:177-181` |
+| 2 | `plans/<日付（JST）>.json` を読む。`notice.state` が `claimed`・`sent`・`unknown` なら送らずに `already` | `api/cron_morning.py:190-191`・`:206-207` |
+| 3 | 今日の問いを選ぶ。カードの一覧は Git Trees API で1回、中身は Contents API で1件ずつ読み、`scripts/lib.py` の `load_all_cards`・`select_cards` に引数で渡す。選び方・出題数は今と同じ。問いの形を作る `build_question_entry` は `scripts/lib.py` に移し、`scripts/select_and_post.py` も同じものを使う | `api/cron_morning.py:96-123`、`scripts/lib.py:65`・`:224`・`:381`、`scripts/select_and_post.py:7-8` |
+| 3.5 | `MAIL_SEND_ENABLED` が `1` でなければ、何も書かず送らずに `dry-run` | `api/cron_morning.py:216-218` |
+| 3.6 | 出す問いが1つもなければ `notice.state=nothing_due` を書いて `nothing_due`（送らない。見張りが誤って知らせないため） | `api/cron_morning.py:220-229` |
+| 4 | Gmail の鍵が揃っているかを確かめ、`notice.state=claimed` を sha 付きで書く。409・422 なら段2から読み直す（3回まで。3回とも食い違えば送らずに `failed`） | `api/cron_morning.py:231-246` |
+| 5 | Gmail API で1通。件名は「想起テスト <日付>」、本文は画面のリンク `https://mybrain-cards.vercel.app/` だけ（問いは入れない） | `api/cron_morning.py:65`・`:145-147`・`:249-264` |
+| 6 | `notice.state` を `sent`・`unknown`・`failed` で書く。書けなければ `claimed` のまま残り、次の回は `already` で送らない（二重送信より送り損ねを選ぶ） | `api/cron_morning.py:266-285`・`:18` |
+
+- 送信の時間切れは自動でやり直さず `unknown` にする（`api/cron_morning.py:19`・`:256-258`）。
+- GET 以外は 405（HEAD でも送らない。`api/cron_morning.py:314-318`）。
+- 朝の受け口は `docs/` を書かず、Issue も作らない。書くのは `plans/<日付>.json` だけ（`api/cron_morning.py:191`）。
+- 出題数 `RECALL_LIMIT` は Vercel の環境変数から読む。空・不正なら 1 問（`api/cron_morning.py:68`・`:87-93`）。今の 1日3問はリポジトリ変数 `RECALL_LIMIT=3` で決まっている（`.github/workflows/daily-question.yml:31-32`）ので、C4 の前に Vercel の Production に同じ値を入れる。入れないと1問に減る。`RECALL_FILL_LIMIT`・`RECALL_RECENT_WINDOW` も同じく移す（`scripts/lib.py:166`・`:180`、`.github/workflows/daily-question.yml:34-36`）。
+
+### 18.3 見張り（`GET /api/watchdog`）
+
+今朝（JST）の知らせが送られたと言えるかを `plans/<日付>.json` の印で確かめ、言えなければ Gmail API で1通だけ知らせる。GitHub の `watchdog.yml`（Issue を探す形）の代わり（`api/watchdog.py:3-4`）。
+
+- `notice.state` が `sent`・`nothing_due` なら何もしない（`ok`）。それ以外（`claimed`・`unknown`・`failed`・印なし・その日の計画がない）は知らせる。計画がないのは、朝の受け口が動かなかったとみなす（`api/watchdog.py:7-8`・`:50`）。
+- 二重に知らせないよう、同じ計画に `watchdog.state` を持つ。取る（`claimed` を sha 付きで書く）→ 送る → 結果を書く。`claimed`・`sent`・`unknown` が既にあれば送らない（`already`）。計画がないときは `watchdog` だけで新しく作る（`api/watchdog.py:9-11`・`:51`）。
+- `MAIL_SEND_ENABLED` が `1` でなければ、読まず書かず送らずに `dry-run`（`api/watchdog.py:12`・`:194-195`）。
+- メールの件名は日付だけ、本文は日付と state だけ（`api/watchdog.py:102-105`）。
+- 印を読むだけなので、Gmail の token が切れた日は見張りの知らせも届かない（設計書_cards.md §4）。
+
+### 18.4 今日の問いと画面（`GET /api/today`・`public/index.html`）
+
+- 画面は Vercel の固定のページ `public/index.html`。日付と問いは同じ origin の `GET /api/today` から読み、採点は `/api/grade` に送る（`public/index.html:50-52`）。毎朝 `docs/index.html`・`docs/today.json` を作り直す形（§7 [0]）は使わない。
+- `/api/today` は `plans/<今日（JST）>.json` から画面が使う項目だけを返す。認証はなく、`notice`・`watchdog` の印は返さない（`api/today.py:3-8`）。今日の計画がない日・見張りだけが作った計画の日は、エラーにせず `questions: []` で 200（`api/today.py:88-89`・`:99-100`）。読みに失敗したら 502 で、GitHub の HTTP の番号と誤りの種類をログ1行に出す（`api/today.py:10-11`・`:90-91`）。`GITHUB_PAT` は読み出しの上限を上げるためだけに、あれば使う（`api/today.py:13`）。
+- 採点 API の許す origin は環境変数 `ALLOWED_ORIGIN` で決め、既定は `https://mybrain-cards.vercel.app`。`*` は使わず、見つけたら既定に戻す（`api/grade.py:23`・`:26-39`）。そのため配備のあとは、GitHub Pages（`https://horiken1977.github.io`）の今のページから送った採点は 403 `forbidden_origin` になる（送信元の検査：`api/grade.py:644-646`）。Pages の扱い（案内のページにする）は手順書の C3。
+
+### 18.5 Kindle 同期（`GET /api/kindle_sync`）
+
+BookNotion（Notion）で増えたハイライトを非公開リポジトリ `kindle-highlights` の md に反映し、このリポジトリのカードを更新し、Gmail API で1通送る。GitHub の Actions は起こさない（`api/kindle_sync.py:1-4`）。§17 の `kindle-sync.yml` と `scripts/kindle_update.py` の代わりで、どちらも戻し用に残す。
+
+| 段 | すること | 出典 |
+|---|---|---|
+| 1 | `kindle-highlights` の `.sync/state.json`・根の md の全部・語彙を Contents API で読む。前回の時刻（10分重ねる）から Notion を読み、本ごとの md を作る。タグの案は Claude API（新しい本だけ） | `api/kindle_sync.py:7-9`・`:90-92` |
+| 2 | 増えたハイライトからカードを更新し、新しいカードの下書きを Claude API で作る（§17.2 と同じ規則） | `api/kindle_sync.py:10-11` |
+| 書き込み | `state.json` の `pending` に増えた分を書き、カード → 本の md の順に書く（Contents API・sha 付き） | `api/kindle_sync.py:13`・`:22-27` |
+| 3 | `pending` から件名と本文を作り、`notice` を `claimed` にして書く → Gmail API で1通 → `notice` を `sent`・`unknown`・`failed` にする。最後に前回の時刻を、段1の前に取った開始の時刻で書く | `api/kindle_sync.py:14-16` |
+
+- クエリは `dry_run` と `full` の2つだけで、`CRON_SECRET` の認証を通ったあとにだけ読む（`api/kindle_sync.py:18`・`:119-126`・`:352-354`）。`full` は前回の時刻を使わず全件を読む。
+- `MAIL_SEND_ENABLED` が `1` でないとき、または `dry_run` が付いているときは、読みと計画まで進めて何も書かず送らずに `dry-run`。Notion と Claude には聞くので、本の数と新しいカードの数がわかる（`api/kindle_sync.py:19-20`・`:357-358`）。
+- 途中で落ちたら前回の時刻を進めない。次の回が同じ範囲から読み直し、md の行は増えない（`api/kindle_sync.py:27`）。送れたか分からない（`unknown`）回は自動でやり直さず、その回の項目を `pending_unknown` に移して本人が見る（`api/kindle_sync.py:31-32`）。
+- 読みと計画に使う時間は 270 秒まで（関数の時間 300 秒から余裕を引いた値。`api/kindle_sync.py:99-100`）。
+- 部品は `lib/kindle/`（`highlights.py`・`tags.py`・`cards_update.py`・`mail.py`）。`kindle-highlights` の `.sync/sync.py` と `scripts/kindle_update.py` から切り出し、ファイルと通信は引数に替えた（`lib/kindle/__init__.py:6`）。SMTP は使わず `lib/gmail_sender.py` で送る。
+
+### 18.6 ログ1行の形
+
+受け口は要求ごとにログを1行出す（成功・失敗・認証の失敗も含む。`lib/cron_log.py:1-5`）。
+
+```
+<頭>: utc=<UTC> jst=<JST> status=<HTTP の番号> result=<結果の名前>[ key=value ...]
+```
+
+- 頭は `cards-morning`・`cards-watchdog`・`kindle-sync`、画面の `/api/today` は `cards-today`（`api/cron_morning.py:64`、`api/watchdog.py:46`、`api/kindle_sync.py:89`、`api/today.py:34`）。
+- 外の API が失敗した回は `upstream=<API>:<HTTP の番号>` と `reason=<誤りの種類>` を足す（`api/cron_morning.py:19-21`・`:150-157`）。Kindle 同期は `books=<本の数> cards=<新しいカードの数>` も足す（`api/kindle_sync.py:37`・`:40-41`）。
+- 問い・答え・宛先・本の題名・鍵の値は出さない（`lib/cron_log.py:8`）。
+- Vercel のログは1時間ほどで消える。残る記録は `plans/<日付>.json` の `notice`・`watchdog` と、`kindle-highlights` の `.sync/state.json`（設計書の cron_common.md §1）。
+
+### 18.7 環境変数の名前（Vercel の Production。値は書かない）
+
+| 名前 | 使うところ | 出典 |
+|---|---|---|
+| `CRON_SECRET` | 朝・見張り・Kindle 同期の認証 | `api/cron_morning.py:178`、`api/watchdog.py:192`、`api/kindle_sync.py:352` |
+| `MAIL_SEND_ENABLED` | `1` のときだけ書いて送る（朝・Kindle 同期）、印を読んで知らせる（見張り） | `api/cron_morning.py:193`、`api/watchdog.py:194`、`api/kindle_sync.py:357` |
+| `GITHUB_PAT` | `mybrain-cards` の Contents API の読み書き（朝・見張り・Kindle 同期・採点）。Kindle 同期は `kindle-highlights` も読み書きする。`/api/today` は読み出しの上限のためだけ | `lib/github_store.py:15`・`:31`、`api/kindle_sync.py:376`、`api/today.py:84` |
+| `GMAIL_CLIENT_ID`・`GMAIL_CLIENT_SECRET`・`GMAIL_REFRESH_TOKEN` | Gmail API で送る | `lib/gmail_sender.py:22-24` |
+| `MAIL_FROM`・`MAIL_TO` | 送り元と宛先 | `lib/gmail_sender.py:91`、`api/cron_morning.py:254` |
+| `NOTION_TOKEN`・`NOTION_DB_ID` | Kindle 同期が BookNotion を読む | `api/kindle_sync.py:108`・`:380` |
+| `ANTHROPIC_API_KEY` | 採点、Kindle 同期のタグの案と新しいカードの下書き | `api/grade.py:21`、`api/kindle_sync.py:108`・`:419` |
+| `RECALL_LIMIT`・`RECALL_FILL_LIMIT`・`RECALL_RECENT_WINDOW` | 出題数・補完の数・直近の本の窓（今はリポジトリ変数。§18.2） | `api/cron_morning.py:87-93`、`scripts/lib.py:166`・`:180` |
+| `ALLOWED_ORIGIN` | 採点 API の許す origin（任意。既定は `https://mybrain-cards.vercel.app`） | `api/grade.py:23`・`:39` |
+| `KINDLE_TAGS_MODEL` | タグの案のモデル（任意） | `lib/kindle/tags.py:17` |
+
+K3 のあとは、`kindle-highlights` の Actions secret の `CARDS_PAT`（§9）と SMTP のアプリパスワードは使わなくなる（設計書_cards.md §5-2）。消すかどうかは C5 で本人が決める。
+
+### 18.8 切り替えの段
+
+どの段も本人の OK のあとで行う（push・配備・`MAIL_SEND_ENABLED` の切り替え・Workflow の schedule を外す変更）。詳細と確かめ方は手順書。
+
+| 段 | すること |
+|---|---|
+| C1・C2 | ブランチで §18.2・§18.3・§18.6 の受け口と記録の行を作り、`watchdog.yml` の schedule を外して `vercel.json` に `/api/watchdog` を足す |
+| K1 | ブランチで §18.5 の `/api/kindle_sync` を作る（`vercel.json` には足さない） |
+| C3 | C1・C2 を1回の取り込みで main に入れて配備する（`MAIL_SEND_ENABLED` は入れない）。朝の最後の回のあとに行い、配備のすぐあとに、鍵なしで呼んで 401、鍵付きで呼んで `result=dry-run` の1行を見る |
+| C4 | C3 と同じ日に `MAIL_SEND_ENABLED=1` を入れて再配備する。次の朝のメールが1通だけ届き、`notice` が `sent` になる |
+| K2・K3 | C4 のあとの同じ日に、`kindle-sync.yml` の schedule を外し、`/api/kindle_sync` を `vercel.json` に足して配備する。前後に `?dry_run=1` を手で呼ぶ |
+| C5 | 何日か続いたら、使わない Workflow と `scripts/select_and_post.py` を消すか、Pages の公開をやめるかを本人が決める |
+
+戻すときは新しい段から順に戻す。C4 は `MAIL_SEND_ENABLED` を `1` 以外にして再配備する。C3・C2 は main の取り込みを `git revert` して配備し直す（`watchdog.yml` の schedule も一緒に戻る）。K3・K2 は両方を同じ日に戻す。保存先は GitHub のままなので、新しい道のあいだに書いたカードと `plans/` は今の道からそのまま読める（設計書_cards.md §8）。
+
+### 18.9 試験
+
+試験の動かし方は §8「テスト」と同じ（`python3 -m unittest discover -s tests`）。差分で足した試験は次のとおり。どれも `urlopen` を呼ぶと落ちる仕掛けで、GitHub・Gmail・Notion・Claude は偽物に差し替える。
+
+| ファイル | 確かめること |
+|---|---|
+| `tests/test_lib_question.py` | 問いの形（`build_question_entry`）と、中身を引数で受け取る読み込み |
+| `tests/test_github_store.py` | Contents API の sha 付きの読み書き・409／422 の扱い・Git Trees の一覧 |
+| `tests/test_cron_log.py` | ログ1行の形 |
+| `tests/test_cron_morning.py`・`tests/test_cron_guard.py` | 朝の受け口の段1〜6・dry-run・`nothing_due`・latin-1・405 |
+| `tests/test_api_watchdog.py` | 見張りの受け口 |
+| `tests/test_today.py`・`tests/test_page.py` | `GET /api/today` と固定のページ |
+| `tests/test_grade.py` | 許す origin（`ALLOWED_ORIGIN`） |
+| `tests/test_kindle_highlights.py`・`tests/test_kindle_tags.py`・`tests/test_kindle_mail.py`・`tests/test_kindle_cards_update.py` | `lib/kindle/` の部品 |
+| `tests/test_kindle_sync.py` | Kindle 同期の受け口（3段・`pending`・クエリ） |
