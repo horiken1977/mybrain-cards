@@ -89,8 +89,8 @@ cards/                        # mybrain直下。独立git repo（public）
 
 - **GitHub repo**: `horiken1977/mybrain-cards`（**public**。GitHub PagesがFreeプランではprivate repoで使えないため2026-09-30にpublic化）
 - **GitHub Pages**: `main` ブランチの `/docs` から配信（`https://horiken1977.github.io/mybrain-cards/`）
-- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）。2026-12-02〜 `vercel.json` は Vercel Cron の `crons` だけを書く（`functions` は書かない）。2026-12-07 の差分で `/api/watchdog` を足して4本になった（時刻は §18.1）
-- **デプロイ**：Mac の `cards/` で Vercel CLI（`vercel --prod`）を実行する。GitHub連携による自動デプロイは未確認のため、`api/grade.py` を変更したら手動デプロイが必要
+- **Vercel**: プロジェクト `horikens-projects/mybrain-cards`、本番URL `https://mybrain-cards.vercel.app`。`api/*.py` はVercelが自動でPython関数として検出するため **`vercel.json` は置かない**（`functions.runtime: "python3.12"` 指定は「Function Runtimes must have a valid version」でビルドが失敗したため削除）。2026-12-02〜 `vercel.json` は Vercel Cron の `crons` だけを書く（`functions` は書かない）。2026-12-07 の差分で `/api/watchdog` を足して4本になった（時刻は §18.1）。2026-12-07 の K3 で `/api/kindle_sync`（`0 14 * * *` = 23:00 JST）を足して5本
+- **デプロイ**：2026-12-07 から Vercel の Git 連携で、`main` への push のたびに自動で配備する。Ignored Build Step は `git diff --quiet HEAD^ HEAD -- api lib public vercel.json` で、この4つに変更がない commit（`docs/` や毎朝の記録だけの commit）は配備しない（CANCELED になる）。そのため、文書だけの commit の配備を Redeploy すると取り消される。環境変数だけを変えたときは、コードの commit の配備を Redeploy する（`vercel redeploy <配備のURL>`）
 - **Deployment Protection**：Vercel ダッシュボードの「Vercel Authentication（Require Log In）」を **OFF** にしている（2026-09-30）。ONのままだと、独自ドメインなしでは `mybrain-cards.vercel.app` にも保護がかかり、ブラウザ（Pages）から採点APIを呼べないため
 
 ## 4. データモデル（カード）
